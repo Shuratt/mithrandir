@@ -1,0 +1,18 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# Raw generated images (not tracked)
+img/_raw/
+
+# macOS
+.DS_Store
+
+# IDE
+.vscode/
+.idea/

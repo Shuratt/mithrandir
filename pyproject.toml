@@ -1,0 +1,25 @@
+[project]
+name = "mithrandir"
+version = "0.1.0"
+description = "Local pixel-art sprite generator with background removal and spritesheet builder. Zero API keys required."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "Shuratt" }]
+
+dependencies = [
+    "Pillow>=10.0",
+    "numpy>=1.24",
+    "typer[all]>=0.9",
+    "mcp>=1.0",
+]
+
+[project.scripts]
+mithrandir = "mithrandir.cli:app"
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]

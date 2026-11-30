@@ -1,7 +1,7 @@
 # 🧙 Mithrandir
 
 **Local pixel-art sprite generator & processor for macOS.**
-Zero API keys. 100% offline post-processing. Agent-ready.
+Zero API keys. 100% offline. Agent-ready.
 
 <p align="center">
   <img src="assets/reference_style.png" width="200" alt="Reference pixel-art style">
@@ -9,95 +9,124 @@ Zero API keys. 100% offline post-processing. Agent-ready.
 
 ## Overview
 
-Mithrandir takes AI-generated character images and transforms them into clean,
-transparent pixel-art sprites ready for game engines. It handles:
+Mithrandir generates RPG character sprite sets entirely on your local machine:
 
-- **Background removal** — Automatic solid-colour detection + flood-fill → 1-bit alpha
-- **Pixel-grid alignment** — Downsample to native 64×64 grid, nearest-neighbour upscale
-- **Multi-scale export** — 1×, 4×, 8× PNGs per pose
-- **Spritesheet generation** — Horizontal strip + `manifest.json`
+1. **Generate** — SDXL Base + Lightning LoRA + Pixel Art LoRA (via `diffusers`)
+2. **Process** — Background removal, pixel-grid alignment, multi-scale export, spritesheet
 
-Designed to work with [Antigravity](https://antigravity.dev)'s native **Nano Banana**
-image generator, but compatible with any source images.
+No external API, no cloud, no subscriptions. Everything runs on Apple Silicon via MPS.
+
+## Stack
+
+| Component | Model / Library |
+|-----------|----------------|
+| Base model | `stabilityai/stable-diffusion-xl-base-1.0` |
+| Speed LoRA | `ByteDance/SDXL-Lightning` (4-step or 8-step) |
+| Style LoRA | `nerijs/pixel-art-xl` (SDXL-native — NOT SD 1.5 / Flux) |
+| Processing | `Pillow` + `numpy` (1-bit alpha, nearest-neighbour) |
+| CLI | `typer` |
+| Agent | MCP stdio server + Antigravity Agent Skill |
 
 ## Quick Start
 
 ```bash
-# Clone & setup
+# 1. Setup
 cd ~/Projects/mithrandir
-python3 -m venv .venv
-source .venv/bin/activate
+python3 -m venv .venv && source .venv/bin/activate
 pip install -e .
 
-# Generate prompts for a character
-mithrandir prepare-prompts --prompt "Cyberpunk necromancer with rope and sword" --json
+# 2. Generate sprites (downloads models on first run, ~7 GB)
+mithrandir generate --prompt "Cyberpunk necromancer with rope and sword"
 
-# (Generate images with Nano Banana or any tool, save to img/_raw/<slug>/)
+# 3. Process into transparent pixel-art sprites
+mithrandir build --prompt "Cyberpunk necromancer with rope and sword"
 
-# Build final transparent sprites
-mithrandir build --prompt "Cyberpunk necromancer with rope and sword" --json
+# Results in: img/cyberpunk-necromancer-with-rope-and-sword/
 ```
 
-## Architecture
+## Full Workflow
 
 ```
-mithrandir/
-├── assets/
-│   └── reference_style.png      # Visual style reference for generation
-├── img/
-│   ├── _raw/                    # Temporary raw generated images (git-ignored)
-│   └── <slug>/                  # Final processed sprites
-│       ├── 01_idle.png          # 1× native (64×64)
-│       ├── 01_idle_4x.png       # 4× upscaled (256×256)
-│       ├── 01_idle_8x.png       # 8× upscaled (512×512)
-│       ├── ...
-│       ├── spritesheet.png      # Horizontal strip (all poses)
-│       └── manifest.json        # Frame metadata
-├── src/mithrandir/
-│   ├── processor.py             # Image processing pipeline
-│   ├── prompts.py               # Prompt templates & style rules
-│   ├── cli.py                   # Typer CLI
-│   └── mcp_server.py            # MCP server for agent integration
-└── .agent/skills/
-    └── rpg-sprite-generator/
-        └── SKILL.md             # Antigravity agent skill
+User prompt
+    │
+    ▼
+mithrandir generate          ← SDXL + Lightning LoRA + Pixel Art LoRA
+    │                           (runs locally on MPS/CUDA/CPU)
+    │  saves 6 raw PNGs to img/_raw/<slug>/
+    ▼
+mithrandir build             ← Pillow + numpy post-processing
+    │
+    ├─ Background removal (perimeter flood-fill → 1-bit alpha)
+    ├─ Pixel-grid alignment (64×64 native, block centre sampling)
+    ├─ Multi-scale export (1×, 4×, 8× — nearest-neighbour)
+    └─ Spritesheet + manifest.json
 ```
 
 ## CLI Reference
 
-### `mithrandir prepare-prompts`
-
-Generate optimised prompts for all standard RPG poses:
+### `mithrandir generate`
 
 ```bash
-mithrandir prepare-prompts --prompt "Fire mage with staff" --json
+mithrandir generate --prompt "Fire mage with staff"
 ```
 
-**Poses:** `idle`, `walk_1`, `walk_2`, `attack`, `cast`, `hurt`
+| Flag | Default | Description |
+|------|---------|-------------|
+| `--steps` | `4` | Inference steps (4 = 4-step Lightning, 8 = 8-step) |
+| `--lightning-file` | `sdxl_lightning_4step_lora.safetensors` | 4-step or 8-step |
+| `--pixel-weight` | `0.85` | Pixel Art LoRA strength |
+| `--seed` | `42` | Reproducible seed (-1 = random) |
+| `--size` | `1024` | Output image size in pixels |
+| `--cpu-offload` | `false` | Offload to CPU RAM (less VRAM, slower) |
+| `--overwrite` | — | Regenerate even if file exists |
+| `--json` | — | JSON output for agent consumption |
 
 ### `mithrandir build`
-
-Process raw images into transparent sprites:
 
 ```bash
 mithrandir build --prompt "Fire mage with staff" --json
 ```
 
-Options:
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--native-size` | `64` | Native pixel grid size |
-| `--tolerance` | `30` | Background colour detection tolerance |
-| `--keep-raw` | `false` | Don't delete raw images after processing |
-| `--input-dir` | `img/_raw/<slug>` | Custom raw images directory |
-| `--output-dir` | `img/<slug>` | Custom output directory |
+| `--tolerance` | `30` | Background colour tolerance |
+| `--keep-raw` | `false` | Don't delete raw images |
 
-### `mithrandir info`
+### `mithrandir download-models`
 
-Show project paths:
+Pre-download all models before going offline:
 
 ```bash
-mithrandir info
+mithrandir download-models
+```
+
+### `mithrandir prepare-prompts`
+
+Inspect the SDXL prompts for a character without generating:
+
+```bash
+mithrandir prepare-prompts --prompt "Fire mage with staff" --json
+```
+
+## Output Structure
+
+```
+img/<slug>/
+├── 01_idle.png          # 1× native (64×64), transparent PNG
+├── 01_idle_4x.png       # 4× upscaled (256×256)
+├── 01_idle_8x.png       # 8× upscaled (512×512)
+├── 02_walk_1.png
+├── 02_walk_1_4x.png
+├── 02_walk_1_8x.png
+├── 03_walk_2.png
+├── 04_attack.png
+├── 05_cast.png
+├── 06_hurt.png
+├── spritesheet.png      # 384×64 horizontal strip (all 6 poses)
+├── spritesheet_4x.png
+├── spritesheet_8x.png
+└── manifest.json        # Frame coords, labels, dimensions
 ```
 
 ## MCP Server
@@ -108,53 +137,64 @@ For integration with other AI agents via MCP (stdio transport):
 python -m mithrandir.mcp_server
 ```
 
-**Tools exposed:**
-- `prepare_sprite_prompts(character_description)` — Returns pose prompts as JSON
-- `build_transparent_sprites(character_description, ...)` — Processes raw → transparent sprites
+**Tools:**
+- `prepare_sprite_prompts(character_description)` — SDXL prompts per pose
+- `generate_sprites(character_description, ...)` — Local SDXL generation
+- `build_transparent_sprites(character_description, ...)` — Post-processing
+- `download_models(lightning_file)` — Pre-cache models
 
-### MCP Configuration
-
-Add to your MCP config:
-
+**MCP config:**
 ```json
 {
   "mcpServers": {
     "mithrandir": {
-      "command": "python",
+      "command": "/Users/<you>/Projects/mithrandir/.venv/bin/python",
       "args": ["-m", "mithrandir.mcp_server"],
-      "cwd": "~/Projects/mithrandir"
+      "cwd": "/Users/<you>/Projects/mithrandir"
     }
   }
 }
 ```
 
-## Agent Skill
+## Agent Skill (Antigravity)
 
-The included Antigravity skill (`.agent/skills/rpg-sprite-generator/SKILL.md`)
-enables fully automatic sprite generation:
+The included skill (`.agent/skills/rpg-sprite-generator/SKILL.md`) enables:
 
-1. User describes a character
-2. Agent runs `prepare-prompts` to get optimised prompts
-3. Agent generates each pose with Nano Banana using `reference_style.png`
-4. Agent runs `build` to produce final transparent sprites
+```
+User: "Generate sprites for a fire mage"
+Agent: 1. mithrandir generate --prompt "..."
+       2. mithrandir build --prompt "..."
+       3. Reports output paths
+```
 
 ## Style Specification
 
-All prompts enforce these rules from the reference image:
+Style rules baked into every prompt:
+- **Lineless pixel art** — no black outlines, contrast-based separation
+- **~64×64 native grid** — chunky, game-ready pixels
+- **Navy/black shadows** + **cyan/ice highlights**
+- **Heroic proportions** — ~4.5–5 heads tall (NOT chibi)
+- **3/4 dynamic view** — standard RPG perspective
+- **White background (#FFFFFF)** — optimal for 1-bit alpha extraction
+- **LoRA trigger word** `pixel art` prepended to every prompt
 
-- **Lineless pixel art** — No black outlines; contrast-based edge definition
-- **~64×64 native grid** — Chunky, game-ready pixels
-- **Deep navy/black shadows** with **cyan/ice highlights**
-- **Heroic proportions** — ~4.5–5 heads tall (not chibi)
-- **3/4 dynamic view** — Standard RPG perspective
-- **White (#FFFFFF) background** — For clean alpha extraction
+## Hardware Notes
+
+| Hardware | Notes |
+|----------|-------|
+| Apple Silicon (M1/M2/M3/M4) | MPS backend, `float16` ✅ |
+| NVIDIA GPU (CUDA) | Fastest, `float16` recommended |
+| CPU only | Very slow (~10 min/image), use `float32` |
+
+Memory: SDXL needs ~6–8 GB unified/GPU memory.
+Use `--cpu-offload` if you have less.
 
 ## Requirements
 
 - Python 3.11+
-- macOS (Apple Silicon recommended)
-- Dependencies: `Pillow`, `numpy`, `typer`, `mcp`
-- **No API keys required** — all processing is 100% local
+- macOS (Apple Silicon recommended) or Linux/Windows with CUDA
+- Dependencies: see `pyproject.toml`
+- **No API keys** — 100% local
 
 ## License
 

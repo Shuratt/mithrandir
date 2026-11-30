@@ -2,8 +2,10 @@
 Mithrandir MCP Server — Expose sprite tools to external AI agents via stdio.
 
 Tools:
-  prepare_sprite_prompts  → Generate optimised prompts for each RPG pose.
-  build_transparent_sprites → Process raw images into transparent pixel-art sprites.
+  prepare_sprite_prompts       → Optimised SDXL prompts for each RPG pose.
+  generate_sprites             → Local generation via SDXL + LoRA (no API).
+  build_transparent_sprites    → Process raw images into transparent pixel-art.
+  download_models              → Pre-download models to HF cache.
 """
 
 from __future__ import annotations
@@ -20,22 +22,22 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
 mcp = FastMCP(
     "mithrandir",
-    version="0.1.0",
-    description="Local pixel-art sprite processor. Zero API keys.",
+    version="0.2.0",
+    description="Local pixel-art sprite generator & processor. Zero API keys.",
 )
 
 
 @mcp.tool()
 def prepare_sprite_prompts(character_description: str) -> str:
     """
-    Generate optimised image-generation prompts for all standard RPG poses.
+    Generate optimised SDXL image-generation prompts for all standard RPG poses.
 
     Args:
         character_description: Descriptive text for the character
             (e.g. "Cyberpunk necromancer with rope and sword").
 
     Returns:
-        JSON with slug, raw_dir path, reference image path, and per-pose prompts.
+        JSON with slug, raw_dir path, and per-pose prompts ready for SDXL.
     """
     slug = slugify(character_description)
     raw_dir = PROJECT_ROOT / "img" / "_raw" / slug
@@ -47,7 +49,6 @@ def prepare_sprite_prompts(character_description: str) -> str:
         "character": character_description,
         "slug": slug,
         "raw_dir": str(raw_dir),
-        "reference_image": str(PROJECT_ROOT / "assets" / "reference_style.png"),
         "poses": [
             {
                 "pose_id": pp.pose_id,
@@ -62,6 +63,59 @@ def prepare_sprite_prompts(character_description: str) -> str:
 
 
 @mcp.tool()
+def generate_sprites(
+    character_description: str,
+    raw_dir: str | None = None,
+    lightning_file: str = "sdxl_lightning_4step_lora.safetensors",
+    pixel_weight: float = 0.85,
+    steps: int = 4,
+    seed: int = 42,
+    cpu_offload: bool = False,
+) -> str:
+    """
+    Generate raw sprite images locally using SDXL Base + Lightning LoRA + Pixel Art LoRA.
+
+    No API keys required. Models download from HuggingFace on first call.
+
+    Args:
+        character_description: The character prompt text.
+        raw_dir: Where to save raw PNGs. Defaults to img/_raw/<slug>/.
+        lightning_file: "sdxl_lightning_4step_lora.safetensors" or "8step".
+        pixel_weight: Pixel Art LoRA strength (0.0–1.0, default 0.85).
+        steps: Inference steps (must match lightning_file: 4 or 8).
+        seed: Random seed for reproducibility.
+        cpu_offload: Enable model CPU offloading to reduce GPU memory usage.
+
+    Returns:
+        JSON with generated file paths.
+    """
+    from mithrandir.generator import GeneratorConfig, generate_poses
+
+    slug = slugify(character_description)
+    out_dir = Path(raw_dir) if raw_dir else PROJECT_ROOT / "img" / "_raw" / slug
+
+    cfg = GeneratorConfig(
+        lightning_lora_file=lightning_file,
+        pixel_weight=pixel_weight,
+        num_steps=steps,
+        guidance_scale=0.0,
+        seed=seed,
+        cpu_offload=cpu_offload,
+    )
+
+    pose_prompts = build_prompts(character_description)
+    saved = generate_poses(pose_prompts, out_dir, cfg)
+
+    return json.dumps({
+        "status": "ok",
+        "character": character_description,
+        "slug": slug,
+        "raw_dir": str(out_dir),
+        "generated": [str(p) for p in saved],
+    }, indent=2)
+
+
+@mcp.tool()
 def build_transparent_sprites(
     character_description: str,
     input_dir: str | None = None,
@@ -72,9 +126,6 @@ def build_transparent_sprites(
 ) -> str:
     """
     Process raw AI-generated images into clean, transparent pixel-art sprites.
-
-    Performs background removal, pixel-grid alignment, multi-scale export,
-    and spritesheet generation.
 
     Args:
         character_description: The character prompt (used for directory slug).
@@ -91,11 +142,7 @@ def build_transparent_sprites(
     in_dir = Path(input_dir) if input_dir else PROJECT_ROOT / "img" / "_raw" / slug
     out_dir = Path(output_dir) if output_dir else PROJECT_ROOT / "img" / slug
 
-    cfg = ProcessorConfig(
-        native_size=native_size,
-        bg_tolerance=bg_tolerance,
-    )
-
+    cfg = ProcessorConfig(native_size=native_size, bg_tolerance=bg_tolerance)
     result = process_raw_images(in_dir, out_dir, config=cfg)
 
     if not keep_raw:
@@ -106,8 +153,29 @@ def build_transparent_sprites(
     return json.dumps(result, indent=2)
 
 
+@mcp.tool()
+def download_models(
+    lightning_file: str = "sdxl_lightning_4step_lora.safetensors",
+) -> str:
+    """
+    Pre-download all required models to the HuggingFace cache.
+
+    Safe to call multiple times — already-cached files are skipped.
+
+    Args:
+        lightning_file: Which Lightning LoRA to download ("4step" or "8step").
+
+    Returns:
+        JSON with download status.
+    """
+    from mithrandir.generator import GeneratorConfig, download_models as _dl
+
+    cfg = GeneratorConfig(lightning_lora_file=lightning_file)
+    result = _dl(cfg)
+    return json.dumps(result, indent=2)
+
+
 def main() -> None:
-    """Run the MCP server over stdio."""
     mcp.run(transport="stdio")
 
 

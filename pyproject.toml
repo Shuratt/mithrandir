@@ -1,17 +1,41 @@
 [project]
 name = "mithrandir"
-version = "0.1.0"
-description = "Local pixel-art sprite generator with background removal and spritesheet builder. Zero API keys required."
+version = "0.2.0"
+description = "Local pixel-art sprite generator with SDXL + LoRA generation and background removal. Zero API keys required."
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "Shuratt" }]
 
 dependencies = [
+    # Image processing (always required)
     "Pillow>=10.0",
     "numpy>=1.24",
+
+    # CLI
     "typer[all]>=0.9",
+
+    # MCP server
     "mcp>=1.0",
+
+    # Local SDXL generation (required for `mithrandir generate`)
+    # torch is installed separately — see README for platform-specific instructions
+    "diffusers>=0.27.0",
+    "transformers>=4.38.0",
+    "accelerate>=0.28.0",
+    "huggingface_hub>=0.22.0",
+    "safetensors>=0.4.0",
+    "invisible-watermark>=0.2.0",  # Required by SDXL pipeline
+]
+
+[project.optional-dependencies]
+# Install torch separately per platform:
+#   macOS (MPS):  pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+#   CUDA 12.1:    pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
+dev = [
+    "pytest>=8.0",
+    "pytest-cov",
+    "ruff",
 ]
 
 [project.scripts]

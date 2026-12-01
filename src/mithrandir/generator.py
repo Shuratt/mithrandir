@@ -176,16 +176,20 @@ def _build_pipeline(config: GeneratorConfig):
     )
 
     # --- Fuse LoRA adapters with their respective weights ---
+    logger.info("Fusing LoRA adapters...")
     pipe.set_adapters(
         ["lightning", "pixel_art"],
         adapter_weights=[config.lightning_weight, config.pixel_weight],
     )
+    pipe.fuse_lora()
+    pipe.unload_lora_weights()
 
     # --- Memory optimisations ---
     if config.cpu_offload:
+        logger.info("Enabling CPU offload...")
         pipe.enable_model_cpu_offload()
-        logger.info("CPU offload enabled")
     else:
+        logger.info(f"Moving pipeline to {device}...")
         pipe = pipe.to(device)
 
     if config.attention_slicing:

@@ -1,11 +1,14 @@
 """
-Prompt templates for Nano Banana image generation.
+Prompt templates for local SDXL + Pixel Art LoRA sprite generation.
 
-Encodes the visual style rules derived from the reference image:
+Designed to stay strictly under CLIP's 77-token limit so that character
+details and dramatic pose instructions are never truncated.
+
+Encodes the visual style rules:
 - Lineless pixel art, ~64×64 native grid
-- Deep shadow (navy/black), contrasted highlights (cyan/ice)
-- Heroic proportions (~4.5–5 heads tall), 3/4 dynamic pose
-- Solid uniform background for clean alpha extraction
+- Deep navy/black shadows, contrasted cyan/ice highlights
+- Heroic tall proportions (solo single figure, isolated on white background)
+- Dramatic, expressive action poses
 """
 
 from __future__ import annotations
@@ -15,32 +18,25 @@ from dataclasses import dataclass
 
 
 # ---------------------------------------------------------------------------
-# Pose definitions
+# Pose definitions — dramatic, expressive, visually distinct silhouettes
 # ---------------------------------------------------------------------------
 
 POSES: dict[str, str] = {
-    "idle": "standing idle pose, weight on one leg, relaxed but alert, weapon held at side",
-    "walk_1": "mid-stride walk cycle frame 1, left foot forward, arms swinging naturally",
-    "walk_2": "mid-stride walk cycle frame 2, right foot forward, arms swinging naturally",
-    "attack": "dynamic attack pose, weapon swinging forward with momentum, weight shifted",
-    "cast": "spell-casting pose, one hand raised with magical energy gathering, dramatic stance",
-    "hurt": "recoiling hurt pose, body leaning back, one arm raised defensively, pained expression",
+    "idle": "calm ready stance, weight balanced, weapon held low at side, looking forward",
+    "walk_1": "dynamic striding walk, left leg stepped far forward, right arm swinging back, cloak flowing",
+    "walk_2": "dynamic striding walk, right leg stepped far forward, left arm swinging back, leaning slightly forward",
+    "attack": "fierce lunging slash pose, body twisted forward, weapon swinging wide in a dramatic arc",
+    "cast": "dramatic spellcasting pose, leaning back with both arms raised high, glowing cyan energy vortex in hands",
+    "hurt": "dramatic recoiling hurt pose, knocked backward off balance, torso arched back, one arm raised defensively",
 }
 
 # ---------------------------------------------------------------------------
-# Style prefix — baked-in from reference_style.png analysis
+# Compact style tags (under 77 CLIP tokens total with character + pose)
+# Avoid negative phrasing ("NOT chibi", "NO outlines") in positive prompts!
 # ---------------------------------------------------------------------------
 
-STYLE_PREFIX = (
-    "Pixel art character sprite, lineless pixel art style with NO black outlines, "
-    "high-readability chunky pixels on a visible grid (~64x64 native resolution), "
-    "deep navy-blue and black shadows, contrasted cyan and ice-white highlights, "
-    "heroic proportions approximately 4.5 to 5 heads tall (NOT chibi), "
-    "three-quarter view dynamic pose, single character fully visible, "
-    "clean flat shading with NO anti-aliasing NO gradients NO dithering, "
-)
-
-BG_SUFFIX = "on a plain solid pure white #FFFFFF background, no ground shadow, no scenery, no other objects."
+STYLE_PREFIX = "pixel art, solo, single tall heroic adult figure, full body centered, three-quarter view,"
+STYLE_SUFFIX = "lineless pixel art, deep navy shadows, cyan highlights, isolated on plain solid white background"
 
 
 # ---------------------------------------------------------------------------
@@ -69,17 +65,18 @@ class PosePrompt:
 
 def build_prompts(character_description: str) -> list[PosePrompt]:
     """
-    Build optimised Nano Banana prompts for all standard poses.
+    Build concise (<77 tokens) SDXL prompts for all standard poses.
 
-    Returns a list of PosePrompt with the full prompt string ready to use.
+    Character description and pose come early so CLIP never truncates them.
     """
     results: list[PosePrompt] = []
     for i, (pose_id, pose_desc) in enumerate(POSES.items(), 1):
         prefix = f"{i:02d}_{pose_id}"
         prompt = (
-            f"{STYLE_PREFIX}"
-            f"{character_description}, {pose_desc}, "
-            f"{BG_SUFFIX}"
+            f"{STYLE_PREFIX} "
+            f"{character_description}, "
+            f"{pose_desc}, "
+            f"{STYLE_SUFFIX}"
         )
         results.append(PosePrompt(
             pose_id=pose_id,

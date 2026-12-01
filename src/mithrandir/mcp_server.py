@@ -67,7 +67,7 @@ def generate_sprites(
     character_description: str,
     raw_dir: str | None = None,
     lightning_file: str = "sdxl_lightning_4step_lora.safetensors",
-    pixel_weight: float = 0.85,
+    pixel_weight: float = 0.72,
     steps: int = 4,
     seed: int = 42,
     cpu_offload: bool = False,

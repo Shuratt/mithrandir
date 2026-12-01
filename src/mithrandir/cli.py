@@ -118,7 +118,7 @@ def generate(
     pixel_file: str = typer.Option(
         "pixel-art-xl.safetensors", "--pixel-file",
     ),
-    pixel_weight: float = typer.Option(0.85, "--pixel-weight", help="Pixel Art LoRA strength [0–1]."),
+    pixel_weight: float = typer.Option(0.72, "--pixel-weight", help="Pixel Art LoRA strength [0–1]."),
     # Inference options
     steps: int = typer.Option(4, "--steps", "-s", help="Inference steps (4 or 8 for Lightning)."),
     seed: Optional[int] = typer.Option(42, "--seed", help="Random seed (use -1 for random)."),

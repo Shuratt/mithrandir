@@ -46,7 +46,7 @@ class GeneratorConfig:
     pixel_lora_repo: str = "nerijs/pixel-art-xl"
     pixel_lora_file: str = "pixel-art-xl.safetensors"
     pixel_lora_trigger: str = "pixel art"  # trigger word for this LoRA
-    pixel_weight: float = 0.85
+    pixel_weight: float = 0.72
 
     # --- Inference ---
     # Lightning 4-step MUST use guidance_scale=0 and 4 steps
@@ -260,9 +260,10 @@ def generate_image(
 
 def _default_negative_prompt() -> str:
     return (
+        "chibi, sprite sheet, multiple characters, crowd, grid, collage, "
         "blurry, anti-aliased, smooth gradients, dithering, noise, "
         "realistic photo, 3D render, watermark, text, ui, hud, "
-        "black outline, border, frame, multiple characters, scenery"
+        "black outline, border, frame, scenery, background objects"
     )
 
 
@@ -296,19 +297,17 @@ def generate_poses(
             saved.append(out_path)
             continue
 
-        # Prepend LoRA trigger word to prompt
-        full_prompt = f"{cfg.pixel_lora_trigger}, {pp.prompt}"
-
-        # Use different seed per pose for variation
-        if cfg.seed is not None:
-            pose_cfg = cfg.replace(seed=cfg.seed + i)
+        # Prepend LoRA trigger word only if not already present
+        if pp.prompt.lower().startswith(cfg.pixel_lora_trigger.lower()):
+            full_prompt = pp.prompt
         else:
-            pose_cfg = cfg
+            full_prompt = f"{cfg.pixel_lora_trigger}, {pp.prompt}"
 
+        # Keep the SAME seed across all poses for character consistency
         path = generate_image(
             prompt=full_prompt,
             output_path=out_path,
-            config=pose_cfg,
+            config=cfg,
             negative_prompt=negative_prompt,
         )
         saved.append(path)

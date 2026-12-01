@@ -195,8 +195,11 @@ def _build_pipeline(config: GeneratorConfig):
     if config.attention_slicing:
         pipe.enable_attention_slicing()
 
-    pipe.enable_vae_slicing()
-    pipe.enable_vae_tiling()
+    if hasattr(pipe, "vae"):
+        if hasattr(pipe.vae, "enable_slicing"):
+            pipe.vae.enable_slicing()
+        if hasattr(pipe.vae, "enable_tiling"):
+            pipe.vae.enable_tiling()
 
     _pipeline_cache[cache_key] = pipe
     logger.info("Pipeline ready")

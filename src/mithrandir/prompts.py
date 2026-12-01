@@ -4,11 +4,12 @@ Prompt templates for local SDXL + Pixel Art LoRA sprite generation.
 Designed to stay strictly under CLIP's 77-token limit so that character
 details and dramatic pose instructions are never truncated.
 
-Encodes the visual style rules:
-- Lineless pixel art, ~64×64 native grid
-- Deep navy/black shadows, contrasted cyan/ice highlights
-- Heroic tall proportions (solo single figure, isolated on white background)
-- Dramatic, expressive action poses
+Key prompt engineering rules for SDXL + pixel-art-xl:
+- Put the character description FIRST (right after "pixel art, solo,") so
+  secondary items like "parrot", "pistol", "rope" get maximum attention.
+- Never use the word "walk" in walk frames (it triggers multi-frame sprite
+  sheets around the character); describe the leg/arm stride directly.
+- Avoid "vortex" or background-altering effects so background stays solid.
 """
 
 from __future__ import annotations
@@ -22,21 +23,20 @@ from dataclasses import dataclass
 # ---------------------------------------------------------------------------
 
 POSES: dict[str, str] = {
-    "idle": "calm ready stance, weight balanced, weapon held low at side, looking forward",
-    "walk_1": "dynamic striding walk, left leg stepped far forward, right arm swinging back, cloak flowing",
-    "walk_2": "dynamic striding walk, right leg stepped far forward, left arm swinging back, leaning slightly forward",
-    "attack": "fierce lunging slash pose, body twisted forward, weapon swinging wide in a dramatic arc",
-    "cast": "dramatic spellcasting pose, leaning back with both arms raised high, glowing cyan energy vortex in hands",
-    "hurt": "dramatic recoiling hurt pose, knocked backward off balance, torso arched back, one arm raised defensively",
+    "idle": "calm ready stance, standing tall, balanced weight, looking forward",
+    "walk_1": "stepping forward, left leg extended far ahead, right arm swinging back",
+    "walk_2": "stepping forward, right leg extended far ahead, left arm swinging back",
+    "attack": "fierce lunging action pose, torso twisted forward, striking wide",
+    "cast": "dramatic power stance, leaning back, both arms raised high with glowing cyan sparks",
+    "hurt": "recoiling backward off balance, torso arched back, one arm raised defensively",
 }
 
 # ---------------------------------------------------------------------------
 # Compact style tags (under 77 CLIP tokens total with character + pose)
-# Avoid negative phrasing ("NOT chibi", "NO outlines") in positive prompts!
 # ---------------------------------------------------------------------------
 
-STYLE_PREFIX = "pixel art, solo, single tall heroic adult figure, full body centered, three-quarter view,"
-STYLE_SUFFIX = "lineless pixel art, deep navy shadows, cyan highlights, isolated on plain solid white background"
+STYLE_PREFIX = "pixel art, solo, single full-body tall character,"
+STYLE_SUFFIX = "three-quarter view, lineless pixel art, navy shadows, cyan highlights, plain solid white background"
 
 
 # ---------------------------------------------------------------------------
@@ -67,7 +67,8 @@ def build_prompts(character_description: str) -> list[PosePrompt]:
     """
     Build concise (<77 tokens) SDXL prompts for all standard poses.
 
-    Character description and pose come early so CLIP never truncates them.
+    Places character_description immediately after the trigger so all
+    accessories (e.g. parrot, pistol, rope, sword) are rendered faithfully.
     """
     results: list[PosePrompt] = []
     for i, (pose_id, pose_desc) in enumerate(POSES.items(), 1):

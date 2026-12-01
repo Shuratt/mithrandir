@@ -195,6 +195,9 @@ def _build_pipeline(config: GeneratorConfig):
     if config.attention_slicing:
         pipe.enable_attention_slicing()
 
+    pipe.enable_vae_slicing()
+    pipe.enable_vae_tiling()
+
     _pipeline_cache[cache_key] = pipe
     logger.info("Pipeline ready")
     return pipe
@@ -243,6 +246,12 @@ def generate_image(
     image = result.images[0]
     image.save(output_path, "PNG")
     logger.info(f"Saved → {output_path}")
+
+    del result
+    gc.collect()
+    if device == "mps":
+        torch.mps.empty_cache()
+
     return output_path
 
 

@@ -71,6 +71,7 @@ def generate_sprites(
     steps: int = 4,
     seed: int = 42,
     cpu_offload: bool = False,
+    use_idle_reference: bool = True,
 ) -> str:
     """
     Generate raw sprite images locally using SDXL Base + Lightning LoRA + Pixel Art LoRA.
@@ -101,6 +102,7 @@ def generate_sprites(
         guidance_scale=0.0,
         seed=seed,
         cpu_offload=cpu_offload,
+        use_idle_reference=use_idle_reference,
     )
 
     pose_prompts = build_prompts(character_description)

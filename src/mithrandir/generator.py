@@ -55,6 +55,14 @@ class GeneratorConfig:
     guidance_scale: float = 0.0  # Must be 0.0 for Lightning LoRA
     image_size: int = 1024     # SDXL native resolution
 
+    # --- Character consistency (Img2Img from 01_idle) ---
+    use_idle_reference: bool = True
+    """Use 01_idle.png as visual reference for poses 2..N via Img2Img."""
+    ref_strength_walk: float = 0.65
+    """Img2Img denoise strength for walk poses (lower = closer to idle)."""
+    ref_strength_action: float = 0.78
+    """Img2Img denoise strength for attack/cast/hurt (higher = more dramatic pose)."""
+
     # --- Hardware ---
     dtype_str: str = "float16"  # "float16" | "bfloat16" | "float32"
     # Set to True to offload model layers to CPU RAM (reduces VRAM/UMA usage)
@@ -215,11 +223,14 @@ def generate_image(
     output_path: Path,
     config: GeneratorConfig,
     negative_prompt: str = "",
+    ref_image=None,
+    strength: float = 0.75,
 ) -> Path:
     """
     Generate a single image and save it as PNG to *output_path*.
 
-    Returns the saved path.
+    If *ref_image* (PIL.Image) is provided, runs Img2Img starting from that
+    reference image with the given *strength* (0–1) to preserve character identity.
     """
     import torch
 
@@ -233,18 +244,36 @@ def generate_image(
     if config.seed is not None:
         generator = torch.Generator(device=device).manual_seed(config.seed)
 
-    logger.info(f"Generating: {output_path.name}")
-    logger.debug(f"  prompt: {prompt[:80]}…")
+    neg = negative_prompt or _default_negative_prompt()
 
-    result = pipe(
-        prompt=prompt,
-        negative_prompt=negative_prompt or _default_negative_prompt(),
-        num_inference_steps=config.num_steps,
-        guidance_scale=config.guidance_scale,
-        width=config.image_size,
-        height=config.image_size,
-        generator=generator,
-    )
+    if ref_image is not None:
+        from diffusers import StableDiffusionXLImg2ImgPipeline
+
+        logger.info(f"Generating (Img2Img strength={strength:.2f}): {output_path.name}")
+        img2img = StableDiffusionXLImg2ImgPipeline.from_pipe(pipe)
+        # Ensure minimum 1 denoising step even for small strength × 4 steps
+        steps = max(config.num_steps, 4)
+        result = img2img(
+            prompt=prompt,
+            negative_prompt=neg,
+            image=ref_image,
+            strength=strength,
+            num_inference_steps=steps,
+            guidance_scale=config.guidance_scale,
+            generator=generator,
+        )
+    else:
+        logger.info(f"Generating: {output_path.name}")
+        logger.debug(f"  prompt: {prompt[:80]}…")
+        result = pipe(
+            prompt=prompt,
+            negative_prompt=neg,
+            num_inference_steps=config.num_steps,
+            guidance_scale=config.guidance_scale,
+            width=config.image_size,
+            height=config.image_size,
+            generator=generator,
+        )
 
     image = result.images[0]
     image.save(output_path, "PNG")
@@ -277,24 +306,32 @@ def generate_poses(
     config: Optional[GeneratorConfig] = None,
     negative_prompt: str = "",
     progress_callback=None,
+    skip_existing: bool = True,
 ) -> list[Path]:
     """
     Generate all poses into *raw_dir*.
 
-    pose_prompts: list of PosePrompt objects from mithrandir.prompts.build_prompts()
-    Returns list of saved file paths.
+    When config.use_idle_reference is True, pose 1 (idle) is generated first
+    and used as an Img2Img visual reference for all subsequent poses so the
+    character's appearance stays consistent across frames.
     """
+    from PIL import Image
+
     cfg = config or GeneratorConfig()
     raw_dir = Path(raw_dir)
     raw_dir.mkdir(parents=True, exist_ok=True)
 
     saved: list[Path] = []
+    ref_image: Optional[Image.Image] = None
+
     for i, pp in enumerate(pose_prompts):
         out_path = raw_dir / f"{pp.file_prefix}.png"
 
-        if out_path.exists():
+        if skip_existing and out_path.exists():
             logger.info(f"Skipping existing: {out_path.name}")
             saved.append(out_path)
+            if i == 0 and cfg.use_idle_reference:
+                ref_image = Image.open(out_path).convert("RGB")
             continue
 
         # Prepend LoRA trigger word only if not already present
@@ -303,14 +340,27 @@ def generate_poses(
         else:
             full_prompt = f"{cfg.pixel_lora_trigger}, {pp.prompt}"
 
-        # Keep the SAME seed across all poses for character consistency
+        # Determine whether to use Img2Img reference for poses 2..N
+        use_ref = cfg.use_idle_reference and ref_image is not None
+        strength = (
+            cfg.ref_strength_walk
+            if pp.pose_id.startswith("walk")
+            else cfg.ref_strength_action
+        )
+
         path = generate_image(
             prompt=full_prompt,
             output_path=out_path,
             config=cfg,
             negative_prompt=negative_prompt,
+            ref_image=ref_image if use_ref else None,
+            strength=strength,
         )
         saved.append(path)
+
+        # Capture pose 1 (idle) as reference for all remaining poses
+        if i == 0 and cfg.use_idle_reference:
+            ref_image = Image.open(path).convert("RGB")
 
         if progress_callback:
             progress_callback(i + 1, len(pose_prompts), pp.pose_id)

@@ -125,6 +125,9 @@ def generate(
     image_size: int = typer.Option(1024, "--size", help="Output image size (px)."),
     cpu_offload: bool = typer.Option(False, "--cpu-offload", help="Offload model to CPU RAM."),
     skip_existing: bool = typer.Option(True, "--skip-existing/--overwrite"),
+    use_ref: bool = typer.Option(True, "--use-ref/--no-ref", help="Use 01_idle.png as Img2Img reference for poses 2..N."),
+    ref_strength_walk: float = typer.Option(0.65, "--ref-strength-walk", help="Img2Img strength for walk poses."),
+    ref_strength_action: float = typer.Option(0.78, "--ref-strength-action", help="Img2Img strength for attack/cast/hurt."),
 ) -> None:
     """
     Generate raw sprite images locally using SDXL Base + Lightning LoRA + Pixel Art LoRA.
@@ -166,6 +169,9 @@ def generate(
         seed=actual_seed,
         cpu_offload=cpu_offload,
         attention_slicing=True,
+        use_idle_reference=use_ref,
+        ref_strength_walk=ref_strength_walk,
+        ref_strength_action=ref_strength_action,
     )
 
     pose_prompts = build_prompts(prompt)
@@ -182,18 +188,8 @@ def generate(
         if not output_json:
             typer.echo(f"  [{done}/{total}] ✓ {pose_id}")
 
-    # Skip poses whose output file already exists
-    if skip_existing:
-        filtered = [
-            pp for pp in pose_prompts
-            if not (raw_dir / f"{pp.file_prefix}.png").exists()
-        ]
-        skipped = len(pose_prompts) - len(filtered)
-        if skipped and not output_json:
-            typer.echo(f"  Skipping {skipped} already-generated pose(s).")
-        pose_prompts = filtered
-
-    if not pose_prompts:
+    # Check if all poses already exist when skip_existing is enabled
+    if skip_existing and all((raw_dir / f"{pp.file_prefix}.png").exists() for pp in pose_prompts):
         result = {"status": "ok", "skipped_all": True, "raw_dir": str(raw_dir)}
         if output_json:
             _output_json(result)
@@ -206,6 +202,7 @@ def generate(
         raw_dir=raw_dir,
         config=cfg,
         progress_callback=_progress,
+        skip_existing=skip_existing,
     )
 
     result = {
